@@ -38,10 +38,21 @@ vLLM-Omni can also create images through its chat endpoint, which would skip all
 | Endpoint | What it does |
 |---|---|
 | `POST /v1/images/generations` | Creates an image, with all the checks above |
-| `POST /v1/images/edits` | Edits uploaded images, with all the checks above |
+| `POST /v1/images/edits` | Edits uploaded images, with all the checks above. With a `mask`, only the marked area changes |
 | `GET /v1/models` | Lists the model, passed through unchanged |
 | `GET /health` | Answers 200 when the gateway and the model are up |
 | `GET /gateway/metrics` | Prometheus counters for requests, blocks and timings |
+
+### Changing only a part of an image
+
+Send a `mask` with an edit, as in OpenAI's API: a PNG of the same size as the first image,
+transparent where the image may change. FLUX.2 [klein] does not know masks and would redraw the
+whole picture. So the gateway keeps the mask, lets the model edit the picture, and puts only the
+marked area into the original, with a soft edge. The result has the size of the original, and
+`size` is ignored. The checks, the label and the watermark then work on the finished picture, so
+the watermark is the only change outside the area.
+
+A mask with another size, or without a transparent part, gets HTTP 400.
 
 ## What gets blocked
 
