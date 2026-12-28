@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-28
+
 ### Added
 
 - Edits of an area: `POST /v1/images/edits` takes a `mask` as in OpenAI's API (a PNG of the same
@@ -59,6 +61,7 @@ All notable changes to this project are documented here. The format follows
   guidance 1.0; a client's own values win. Remote image URLs and overlong prompts are refused.
 - Prometheus counters at `/gateway/metrics`; logs carry decisions and scores, never prompt text.
 
-[Unreleased]: https://github.com/virtUOS/image-gateway/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/virtUOS/image-gateway/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/virtUOS/image-gateway/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/virtUOS/image-gateway/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/virtUOS/image-gateway/releases/tag/v0.1.0
