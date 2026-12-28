@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Updated fastapi (0.168.4), python-multipart (0.0.37), pydantic-settings (2.16.4) and filelock
+  (4.7.0). The new python-multipart reads malformed uploads faster and more strictly. The
+  published security fixes in filelock and pydantic-settings concern functions that the gateway
+  doesn't use.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

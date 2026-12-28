@@ -70,6 +70,10 @@ The tests use stand-ins, so they cannot tell whether the real models still behav
 - the Python base image
 - runtime dependencies (torch, transformers, trustmark, accelerate)
 
+From version 5.25 on, transformers loads compiled kernels from the Hugging Face Hub by default.
+When you bump it that far, pass `use_kernels=False` to every `from_pretrained` call in `models.py`,
+so the image runs only code that came with it.
+
 Bumps of c2pa-python need no GPU run: the tests sign and verify with the real library.
 
 Compare its output with the previous run. Decisions, scores and the watermark lines should
