@@ -1,10 +1,10 @@
-"""Image decoding/encoding, request-size helpers and the visible AI label."""
+"""Image decoding/encoding, request-size helpers, edits of an area and the visible AI label."""
 
 import base64
 import io
 import re
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 SIZE_RE = re.compile(r"^([1-9][0-9]*)x([1-9][0-9]*)$")
 FORMATS = {"png": "PNG", "jpeg": "JPEG", "jpg": "JPEG", "webp": "WEBP"}
@@ -16,6 +16,9 @@ LABEL_MIN_PX = 12
 LABEL_SHRINK_MIN_PX = 6
 LABEL_BOX_FILL = (0, 0, 0, 140)
 LABEL_TEXT_FILL = (255, 255, 255, 235)
+
+# Width of the soft edge of an edited area, as a share of the shorter side.
+AREA_EDGE_RATIO = 0.005
 
 
 class BadImage(ValueError):
@@ -42,6 +45,45 @@ def decode_b64(data: str) -> Image.Image:
     except Exception as exc:
         raise BadImage(str(exc)) from exc
     return decode_bytes(raw)
+
+
+def upright(image: Image.Image) -> Image.Image:
+    """The image as people see it: a rotation noted in the file (EXIF) is applied."""
+    return ImageOps.exif_transpose(image)
+
+
+def edit_area(mask: Image.Image, size: tuple[int, int]) -> Image.Image:
+    """The area an edit may change, 255 where the mask is transparent.
+
+    Masks work as in OpenAI's API: a picture of the same size whose transparent part marks what
+    to change. BadImage says what is wrong with any other.
+    """
+    if mask.size != size:
+        raise BadImage("mask must have the same size as the image.")
+    if not has_transparency(mask):
+        raise BadImage("mask must be transparent where the image may change.")
+    area = ImageChops.invert(mask.convert("RGBA").getchannel("A"))
+    if area.getbbox() is None:
+        raise BadImage("mask has no transparent area, so nothing could change.")
+    return area
+
+
+def apply_area(source: Image.Image, edited: Image.Image, area: Image.Image) -> Image.Image:
+    """`source` with `edited` inside `area`. Outside it every pixel stays as it was.
+
+    Image models change the whole picture, also when they get a mask, and may round its size.
+    """
+    if edited.size != source.size:
+        edited = edited.resize(source.size, Image.Resampling.LANCZOS)
+    # A blurred area is at half strength on its border. Only the upper half counts, so the soft
+    # edge lies inside the area and never touches a pixel outside it.
+    edge = max(1, round(min(source.size) * AREA_EDGE_RATIO))
+    soft = area.filter(ImageFilter.GaussianBlur(edge)).point(lambda v: max(0, 2 * v - 255))
+    soft = ImageChops.darker(soft, area)
+    if soft.getextrema()[1] < 250:  # a mark too thin for a soft edge
+        soft = area
+    mode = "RGBA" if has_transparency(source) else "RGB"
+    return Image.composite(edited.convert(mode), source.convert(mode), soft)
 
 
 def encode(image: Image.Image, output_format: str, compression: int = 100) -> tuple[bytes, str]:

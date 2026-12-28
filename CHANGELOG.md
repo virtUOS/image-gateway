@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Edits of an area: `POST /v1/images/edits` takes a `mask` as in OpenAI's API (a PNG of the same
+  size as the first image, transparent where it may change). The model edits the whole picture,
+  and the gateway puts only the marked area into the original. Before, the mask was passed on to
+  vLLM-Omni, which ignored it, so the whole picture could change.
+
 ## [0.2.0] - 2026-11-17
 
 ### Added

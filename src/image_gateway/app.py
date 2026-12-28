@@ -2,8 +2,9 @@
 
 generations:  check prompt -> fill defaults -> generate -> check each image -> label -> watermark
               -> encode -> sign
-edits:        check prompt -> check uploaded images -> fill defaults -> edit -> check -> label
-              -> watermark -> encode -> sign
+edits:        check prompt -> check uploaded images -> fill defaults -> edit
+              -> with a mask: keep the picture outside the marked area
+              -> check -> label -> watermark -> encode -> sign
 
 The visible label is drawn only when the mode and the request's "ai_label" field ask for it.
 Signing (C2PA Content Credentials) runs only when GATEWAY_C2PA is on.
@@ -252,7 +253,9 @@ def create_app(
         endpoint: str,
         request_id: str,
         label: bool,
+        area: tuple[Image.Image, Image.Image] | None = None,
     ) -> Response:
+        """Checks, marks and encodes the images. `area` is the source and what may change in it."""
         if response.status_code != 200:
             return Response(
                 response.content,
@@ -272,6 +275,9 @@ def create_app(
                 raise GatewayError(
                     502, "The image model returned a broken image.", "upstream_bad"
                 ) from exc
+            if area is not None:  # before the check, which looks at what the person gets
+                source, marked = area
+                image = await on_cpu("area", images.apply_area, source, image, marked)
             await check_image(image, "output", endpoint, request_id)
             if label:  # before the watermark, so the watermark covers the label too
                 image = await on_gpu("label", images.add_label, image, settings.ai_label_text)
@@ -369,13 +375,22 @@ def create_app(
         fields: list[tuple[str, str]] = []
         files: list[tuple[str, tuple[str, bytes, str]]] = []
         uploads: list[Image.Image] = []
+        mask: Image.Image | None = None
         for key, value in form.multi_items():
             if key in URL_FIELDS:
                 raise invalid("Remote image URLs are not accepted; upload the image.", "url")
             if isinstance(value, str):
+                if key == "mask":
+                    raise invalid("mask must be uploaded as a PNG file.", "mask")
                 fields.append((key, value))
                 continue
             data = await value.read()
+            if key == "mask":  # stays here: the model would ignore it and change everything
+                try:
+                    mask = images.decode_bytes(data)
+                except images.BadImage as exc:
+                    raise invalid("The mask could not be read.", "mask") from exc
+                continue
             if key in IMAGE_FIELDS:
                 try:
                     uploads.append(images.decode_bytes(data))
@@ -389,6 +404,14 @@ def create_app(
         prompt = require_prompt(params.get("prompt"))
         size = check_size(params.get("size"), allow_auto=True)
         params["size"] = size or "auto"
+        area = None
+        if mask is not None:  # as in OpenAI's API, a mask belongs to the first image
+            source = images.upright(uploads[0])
+            try:
+                area = (source, images.edit_area(mask, source.size))
+            except images.BadImage as exc:
+                raise invalid(str(exc), "mask") from exc
+            params["size"] = "auto"  # another shape would shift the picture against the mask
         fmt = str(params.get("output_format") or "png").lower()
         compression = int(params.get("output_compression") or 100)
         label = label_wanted(params)
@@ -404,7 +427,7 @@ def create_app(
         start = time.perf_counter()
         r = await upstream.post("/v1/images/edits", data=data, files=files)
         metrics.seconds.labels("generate").observe(time.perf_counter() - start)
-        return await finish(r, fmt, compression, "edits", request_id, label)
+        return await finish(r, fmt, compression, "edits", request_id, label, area)
 
     @app.api_route(
         "/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
